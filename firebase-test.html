@@ -1,0 +1,299 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0">
+
+  <title>Manure Tracker - Firebase Login Test</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f2f5f2;
+      padding: 20px;
+      color: #222;
+    }
+
+    .container {
+      max-width: 420px;
+      margin: 40px auto;
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 3px 12px #0002;
+    }
+
+    h2 {
+      color: #236342;
+    }
+
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      margin: 8px 0;
+      font-size: 16px;
+      border-radius: 8px;
+    }
+
+    input {
+      border: 1px solid #ccc;
+    }
+
+    button {
+      background: #236342;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    #logout {
+      background: #555;
+      display: none;
+    }
+
+    #status {
+      margin-top: 15px;
+      padding: 12px;
+      background: #eef3ee;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+    }
+
+    .note {
+      font-size: 13px;
+      color: #666;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="container">
+
+    <h2>Manure Tracker</h2>
+    <h3>Firebase Login Test</h3>
+
+    <p class="note">
+      This page tests Firebase Authentication only.
+      No manure hauling records will be accessed
+      or uploaded.
+    </p>
+
+    <form id="loginForm">
+
+      <input
+        id="email"
+        type="email"
+        placeholder="Email address"
+        autocomplete="username"
+        required
+      >
+
+      <input
+        id="password"
+        type="password"
+        placeholder="Password"
+        autocomplete="current-password"
+        required
+      >
+
+      <button id="login" type="submit">
+        Sign In
+      </button>
+
+    </form>
+
+    <button id="logout" type="button">
+      Sign Out
+    </button>
+
+    <div id="status" role="status" aria-live="polite">
+      Ready to test Firebase login.
+    </div>
+
+  </div>
+
+  <script type="module">
+
+    import {
+      initializeApp
+    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+
+    import {
+      getAuth,
+      setPersistence,
+      inMemoryPersistence,
+      signInWithEmailAndPassword,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+    // Firebase web configuration
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyB7e78fcZfgi7MgXXfGVOQNoybA-uCVuRk",
+      authDomain: "manure-hauling-tracker.firebaseapp.com",
+      projectId: "manure-hauling-tracker",
+      storageBucket: "manure-hauling-tracker.firebasestorage.app",
+      messagingSenderId: "1051266282994",
+      appId: "1:1051266282994:web:a6fb24066f27fad816a76b"
+    };
+
+    // Administrator UID
+
+    const ADMIN_UID =
+      "T1A7i7AspJcLXAyDpi8j1NbCqOz1";
+
+    // Initialize Firebase Authentication only
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+
+    const loginForm =
+      document.getElementById("loginForm");
+
+    const emailInput =
+      document.getElementById("email");
+
+    const passwordInput =
+      document.getElementById("password");
+
+    const loginButton =
+      document.getElementById("login");
+
+    const logoutButton =
+      document.getElementById("logout");
+
+    const status =
+      document.getElementById("status");
+
+    function showStatus(message) {
+      status.textContent = message;
+    }
+
+    function setBusy(busy) {
+      loginButton.disabled = busy;
+      logoutButton.disabled = busy;
+    }
+
+    // Use temporary, in-memory authentication.
+    // No browser-persistent login session.
+
+    let persistenceReady;
+
+    try {
+      persistenceReady =
+        setPersistence(auth, inMemoryPersistence);
+    } catch (error) {
+      persistenceReady = Promise.reject(error);
+    }
+
+    // Login test
+
+    loginForm.addEventListener(
+      "submit",
+      async (event) => {
+
+        event.preventDefault();
+        setBusy(true);
+
+        try {
+
+          await persistenceReady;
+
+          const result =
+            await signInWithEmailAndPassword(
+              auth,
+              emailInput.value.trim(),
+              passwordInput.value
+            );
+
+          const user = result.user;
+
+          // Do not retain password in the form.
+          passwordInput.value = "";
+
+          if (user.uid === ADMIN_UID) {
+
+            showStatus(
+              "LOGIN SUCCESSFUL\n\n" +
+              "Administrator account verified.\n\n" +
+              "Email: " + user.email + "\n" +
+              "UID: " + user.uid
+            );
+
+          } else {
+
+            showStatus(
+              "LOGIN SUCCESSFUL\n\n" +
+              "WARNING: This account does not match " +
+              "the configured administrator UID.\n\n" +
+              "Email: " + user.email + "\n" +
+              "UID: " + user.uid
+            );
+
+          }
+
+          loginForm.style.display = "none";
+          logoutButton.style.display = "block";
+
+        } catch (error) {
+
+          passwordInput.value = "";
+
+          showStatus(
+            "Login failed.\n\n" +
+            "Firebase error: " + error.code + "\n" +
+            "Check that Email/Password sign-in is " +
+            "enabled and the account exists."
+          );
+
+        } finally {
+          setBusy(false);
+        }
+
+      }
+    );
+
+    // Logout test
+
+    logoutButton.addEventListener(
+      "click",
+      async () => {
+
+        setBusy(true);
+
+        try {
+
+          await signOut(auth);
+
+          loginForm.style.display = "block";
+          logoutButton.style.display = "none";
+
+          showStatus("Signed out successfully.");
+
+        } catch (error) {
+
+          showStatus(
+            "Sign-out failed: " + error.code
+          );
+
+        } finally {
+          setBusy(false);
+        }
+
+      }
+    );
+
+  </script>
+
+</body>
+</html>
