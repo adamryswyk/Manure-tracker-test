@@ -120,9 +120,52 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin:20px 0}
 <script>
 const KEY='manureHaulingTracker_v1';
 const starter={barns:['North Barn','South Barn','West Barn'],fields:['Field 1','Field 2','Field 3','Field 4'],loads:[]};
+// Safety: unreadable or missing existing data must never be silently replaced.
+let storageLocked=false;
+let lastCommittedJSON=null;
+const ERROR_LOG_KEY=KEY+'_errors_v1';
+function reportStorageError(operation,error){
+ const detail=operation+': '+String(error&&error.message||error);
+ console.error('Manure tracker storage error',detail);
+ try{const prior=JSON.parse(localStorage.getItem(ERROR_LOG_KEY)||'[]');prior.push({time:new Date().toISOString(),detail});localStorage.setItem(ERROR_LOG_KEY,JSON.stringify(prior.slice(-30)))}catch(e){}
+ alert('DATA SAFETY WARNING: '+operation+' failed. Do not clear browser data or restore a backup. Existing records have not been intentionally deleted. Details: '+detail);
+}
+function loadDB(){
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw===null){
+   // Fresh installs are permitted; an existing empty/corrupt record is not.
+   lastCommittedJSON=null;
+   return structuredClone(starter);
+  }
+  const x=JSON.parse(raw);
+  if(!x||!Array.isArray(x.barns)||!Array.isArray(x.fields)||!Array.isArray(x.loads))throw new Error('Invalid saved data format');
+  lastCommittedJSON=raw;
+  return x;
+ }catch(e){
+  storageLocked=true;
+  reportStorageError('Reading saved hauling data',e);
+  return structuredClone(starter);
+ }
+}
 let db=loadDB();
-function loadDB(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&Array.isArray(x.barns)&&Array.isArray(x.fields)&&Array.isArray(x.loads))return x;}catch(e){}return structuredClone(starter)}
-function save(){localStorage.setItem(KEY,JSON.stringify(db));renderAll();renderReport()}
+function save(){
+ if(storageLocked){reportStorageError('Saving blocked because stored data could not be read',new Error('Read-only safety mode'));return false}
+ try{
+  const next=JSON.stringify(db);
+  localStorage.setItem(KEY,next);
+  if(localStorage.getItem(KEY)!==next)throw new Error('Save verification failed');
+  lastCommittedJSON=next;
+  renderAll();renderReport();
+  return true;
+ }catch(e){
+  storageLocked=true;
+  if(lastCommittedJSON!==null){try{db=JSON.parse(lastCommittedJSON)}catch(ignore){}}
+  reportStorageError('Saving hauling data',e);
+  renderAll();renderReport();
+  return false;
+ }
+}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function fmt(n){return Number(n||0).toLocaleString('en-US')}
 function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
@@ -138,7 +181,7 @@ function addLoad(type,gallons){
  const now=new Date();
  const load={id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),number:db.loads.length?Math.max(...db.loads.map(x=>x.number))+1:1,date:dateKey(now),time:now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}),timestamp:now.getTime(),equipment:type,barn,field,gallons};
  if(!confirm('Record '+type+' load ('+fmt(gallons)+' gallons)?\\nBarn: '+barn+'\\nField: '+field+'\\nStart time: '+load.time))return;
- db.loads.push(load);save();startTimer(type);document.getElementById('setupNotice').textContent='Load #'+load.number+' recorded at '+load.time+'. Ready for the next load.';
+ if(storageLocked){reportStorageError('Recording load blocked',new Error('Read-only safety mode'));return}\n  db.loads.push(load);if(!save())return;startTimer(type);document.getElementById('setupNotice').textContent='Load #'+load.number+' recorded at '+load.time+'. Ready for the next load.';
 }
 function showTab(id){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===id));if(id==='reports')renderReport();window.scrollTo({top:0,behavior:'smooth'})}
 document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
