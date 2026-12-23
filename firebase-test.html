@@ -6,7 +6,7 @@
   <meta name="viewport"
         content="width=device-width, initial-scale=1.0">
 
-  <title>Manure Tracker - Firebase Login Test</title>
+  <title>Manure Tracker - Firebase Read Test</title>
 
   <style>
     body {
@@ -17,7 +17,7 @@
     }
 
     .container {
-      max-width: 420px;
+      max-width: 440px;
       margin: 40px auto;
       background: white;
       padding: 25px;
@@ -80,12 +80,13 @@
   <div class="container">
 
     <h2>Manure Tracker</h2>
-    <h3>Firebase Login Test</h3>
+    <h3>Firebase Read-Only Test</h3>
 
     <p class="note">
-      This page tests Firebase Authentication only.
-      No manure hauling records will be accessed
-      or uploaded.
+      This page tests Firebase Authentication
+      and reads one Firestore test document.
+      It cannot upload, change, or delete
+      manure hauling records.
     </p>
 
     <form id="loginForm">
@@ -107,7 +108,7 @@
       >
 
       <button id="login" type="submit">
-        Sign In
+        Sign In and Read Test
       </button>
 
     </form>
@@ -124,6 +125,8 @@
 
   <script type="module">
 
+    // Firebase imports
+
     import {
       initializeApp
     } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
@@ -136,6 +139,12 @@
       signOut
     } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
+    import {
+      getFirestore,
+      doc,
+      getDoc
+    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+
     // Firebase web configuration
 
     const firebaseConfig = {
@@ -147,15 +156,23 @@
       appId: "1:1051266282994:web:a6fb24066f27fad816a76b"
     };
 
-    // Administrator UID
+    // Only this administrator UID may read the test.
 
     const ADMIN_UID =
       "T1A7i7AspJcLXAyDpi8j1NbCqOz1";
 
-    // Initialize Firebase Authentication only
+    // Exact Firestore document path
+
+    const COLLECTION = "sync_test";
+    const DOCUMENT_ID = "7YV4D7cPMKos8lphHULs";
+
+    // Initialize Firebase
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // Page elements
 
     const loginForm =
       document.getElementById("loginForm");
@@ -184,19 +201,71 @@
       logoutButton.disabled = busy;
     }
 
-    // Use temporary, in-memory authentication.
-    // No browser-persistent login session.
+    // Keep login session in memory only.
 
-    let persistenceReady;
+    const persistenceReady =
+      setPersistence(auth, inMemoryPersistence);
 
-    try {
-      persistenceReady =
-        setPersistence(auth, inMemoryPersistence);
-    } catch (error) {
-      persistenceReady = Promise.reject(error);
+    // Read a single Firestore document.
+    // No write or delete functions are imported.
+
+    async function readSyncTest() {
+
+      showStatus(
+        "Administrator verified.\n\n" +
+        "Reading Firestore test document..."
+      );
+
+      try {
+
+        const documentReference = doc(
+          db,
+          COLLECTION,
+          DOCUMENT_ID
+        );
+
+        const snapshot =
+          await getDoc(documentReference);
+
+        if (!snapshot.exists()) {
+
+          showStatus(
+            "Administrator verified.\n\n" +
+            "Sync test: DOCUMENT NOT FOUND\n\n" +
+            "No records were changed."
+          );
+
+          return;
+        }
+
+        const data = snapshot.data();
+
+        const documentStatus =
+          data.status ?? "Status field missing";
+
+        showStatus(
+          "Administrator verified.\n\n" +
+          "Sync test status: " +
+          String(documentStatus) + "\n\n" +
+          "Document ID: " + snapshot.id +
+          "\n\nRead successful.\n" +
+          "No records were changed."
+        );
+
+      } catch (error) {
+
+        showStatus(
+          "Administrator verified.\n\n" +
+          "Firestore read failed.\n\n" +
+          "Error: " +
+          (error.code || error.message) +
+          "\n\nNo records were changed."
+        );
+
+      }
     }
 
-    // Login test
+    // Email/password sign-in
 
     loginForm.addEventListener(
       "submit",
@@ -216,34 +285,28 @@
               passwordInput.value
             );
 
+          passwordInput.value = "";
+
           const user = result.user;
 
-          // Do not retain password in the form.
-          passwordInput.value = "";
+          loginForm.style.display = "none";
+          logoutButton.style.display = "block";
 
           if (user.uid === ADMIN_UID) {
 
-            showStatus(
-              "LOGIN SUCCESSFUL\n\n" +
-              "Administrator account verified.\n\n" +
-              "Email: " + user.email + "\n" +
-              "UID: " + user.uid
-            );
+            await readSyncTest();
 
           } else {
 
             showStatus(
-              "LOGIN SUCCESSFUL\n\n" +
-              "WARNING: This account does not match " +
-              "the configured administrator UID.\n\n" +
+              "Login successful, but this is " +
+              "NOT the administrator account.\n\n" +
               "Email: " + user.email + "\n" +
-              "UID: " + user.uid
+              "UID: " + user.uid + "\n\n" +
+              "Firestore read was NOT attempted."
             );
 
           }
-
-          loginForm.style.display = "none";
-          logoutButton.style.display = "block";
 
         } catch (error) {
 
@@ -251,19 +314,20 @@
 
           showStatus(
             "Login failed.\n\n" +
-            "Firebase error: " + error.code + "\n" +
-            "Check that Email/Password sign-in is " +
-            "enabled and the account exists."
+            "Error: " +
+            (error.code || error.message)
           );
 
         } finally {
+
           setBusy(false);
+
         }
 
       }
     );
 
-    // Logout test
+    // Sign out
 
     logoutButton.addEventListener(
       "click",
@@ -278,16 +342,21 @@
           loginForm.style.display = "block";
           logoutButton.style.display = "none";
 
-          showStatus("Signed out successfully.");
+          showStatus(
+            "Signed out successfully."
+          );
 
         } catch (error) {
 
           showStatus(
-            "Sign-out failed: " + error.code
+            "Sign-out failed: " +
+            (error.code || error.message)
           );
 
         } finally {
+
           setBusy(false);
+
         }
 
       }
