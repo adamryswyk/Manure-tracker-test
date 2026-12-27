@@ -3,14 +3,14 @@
 <title>Manure Tracker - Offline Sync Test</title>
 <style>body{font:16px Arial,sans-serif;background:#f2f5f2;color:#222;margin:0;padding:16px}.panel{max-width:560px;margin:20px auto;background:white;padding:20px;border-radius:12px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#236342;color:white;border:0;border-radius:6px}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3ee;padding:12px}li{margin:8px 0;overflow-wrap:anywhere}.note{color:#555}</style></head><body><main class="panel">
 <h2>Offline Sync Test — Fake Loads Only</h2><p class="note">This is a separate experiment. It uses only the <code>offline_sync_test</code> Firestore collection, never the real manure load collection. Keep this tab open during airplane-mode testing.</p>
-<form id="loginForm"><input id="email" type="email" placeholder="Administrator email" required autocomplete="username"><input id="password" type="password" placeholder="Password" required autocomplete="current-password"><button type="submit">Sign In</button></form>
+<form id="loginForm" onsubmit="event.preventDefault();"><input id="email" type="email" placeholder="Administrator email" required autocomplete="username"><input id="password" type="password" placeholder="Password" required autocomplete="current-password"><button type="submit">Sign In</button></form>
 <button id="logout" hidden>Sign Out</button>
 <div id="controls" hidden><label for="vehicle">Fake load type</label><select id="vehicle"><option value="truck">Truck — 7,500 gallons</option><option value="tractor">Tractor — 9,500 gallons</option></select>
 <button id="add">Add FAKE Load (Works Offline)</button><button id="sync">Sync Pending Loads Now</button><button id="refresh">Read Cloud Test Loads</button>
 <p class="note">A load is saved locally first. When signed in and online, Sync uploads it with its fixed unique ID, so retries do not create duplicates. Do not clear Safari website data during testing.</p></div>
 <pre id="status" role="status" aria-live="polite">Sign in while connected to Wi-Fi.</pre>
 <h3>Pending on this device: <span id="count">0</span></h3><ol id="pending"></ol><h3>Cloud test loads</h3><ol id="cloud"></ol>
-</main><script type="module">
+</main><script>document.getElementById("status").textContent="Page loaded. Initializing Firebase…";window.addEventListener("error",function(e){document.getElementById("status").textContent="Page script error: "+e.message});window.addEventListener("unhandledrejection",function(e){document.getElementById("status").textContent="Startup error: "+(e.reason?.message||e.reason)});</script><script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {getAuth,setPersistence,inMemoryPersistence,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {getFirestore,doc,setDoc,collection,getDocsFromServer} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
@@ -42,5 +42,5 @@ $("add").addEventListener("click",()=>{if(!isAdmin())return;const a=readPending(
 $("sync").addEventListener("click",syncPending);
 $("refresh").addEventListener("click",async()=>{if(!isAdmin()||!navigator.onLine){status("Sign in and connect to Wi-Fi to read cloud test loads.");return}const v=session;try{const snap=await getDocsFromServer(collection(db,COLLECTION));if(!valid(v))return;$("cloud").replaceChildren();for(const d of snap.docs){const li=document.createElement("li");const x=d.data();li.textContent=d.id+" | "+(x.vehicle||"?")+" | "+(x.createdAt||"");$("cloud").append(li)}status("Cloud read successful: "+snap.size+" fake load(s).")}catch(e){if(valid(v))status("Cloud read failed: "+(e.code||e.message))}});
 window.addEventListener("online",()=>{if(isAdmin())syncPending()});
-render();
+render();status("Firebase ready. Enter administrator credentials.");
 </script></body></html>
