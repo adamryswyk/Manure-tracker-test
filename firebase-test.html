@@ -141,6 +141,14 @@
       Write and Read Sample Test
     </button>
 
+
+    <div id="lookupSection" style="display:none">
+      <label for="lookupId">Test Document ID</label>
+      <input id="lookupId" type="text" placeholder="Paste test document ID">
+      <button id="lookupButton" type="button" disabled>Read Document by ID</button>
+      <div id="lookupResult" role="status" aria-live="polite"></div>
+    </div>
+
     <div id="writeReadResult"
          role="status"
          aria-live="polite">
@@ -462,6 +470,48 @@
       writeAndReadSample
     );
 
+
+    // Read an existing test record by ID; never writes to Firestore.
+    const lookupSection = document.getElementById("lookupSection");
+    const lookupId = document.getElementById("lookupId");
+    const lookupButton = document.getElementById("lookupButton");
+    const lookupResult = document.getElementById("lookupResult");
+    let lookupBusy = false;
+
+    function hideLookup() {
+      lookupSection.style.display = "none";
+      lookupButton.disabled = true;
+      lookupResult.textContent = "";
+    }
+
+    async function readDocumentById() {
+      if (!isAdministrator() || signingOut || lookupBusy) return;
+      const id = lookupId.value.trim();
+      if (!id || id.includes("/") || id === "." || id === "..") {
+        lookupResult.textContent = "Enter a valid test document ID.";
+        return;
+      }
+      const version = sessionVersion;
+      lookupBusy = true;
+      lookupButton.disabled = true;
+      lookupResult.textContent = "Reading test document from server...";
+      try {
+        const snapshot = await getDocFromServer(doc(db, COLLECTION, id));
+        if (!validTestSession(version)) return;
+        lookupResult.textContent = snapshot.exists()
+          ? "Read successful.\nDocument ID: " + snapshot.id +
+            "\nStatus: " + String(snapshot.data().status ?? "Missing")
+          : "Test document not found.";
+      } catch (error) {
+        if (validTestSession(version)) lookupResult.textContent =
+          "Read failed: " + (error.code || error.message);
+      } finally {
+        lookupBusy = false;
+        lookupButton.disabled = !validTestSession(version);
+      }
+    }
+    lookupButton.addEventListener("click", readDocumentById);
+
     // Existing email/password sign-in
 
     loginForm.addEventListener(
@@ -471,6 +521,7 @@
         event.preventDefault();
 
         hideWriteTest();
+        hideLookup();
         signingOut = false;
         sessionVersion++;
 
@@ -506,6 +557,8 @@
 
             if (validTestSession(loginSession)) {
               enableWriteTest();
+              lookupSection.style.display = "block";
+              lookupButton.disabled = false;
             }
 
           } else {
@@ -557,6 +610,7 @@
         sessionVersion++;
 
         hideWriteTest();
+        hideLookup();
         writeReadResult.textContent = "";
 
         setBusy(true);
