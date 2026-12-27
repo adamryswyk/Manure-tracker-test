@@ -6,7 +6,7 @@
   <meta name="viewport"
         content="width=device-width, initial-scale=1.0">
 
-  <title>Manure Tracker - Firebase Read Test</title>
+  <title>Manure Tracker - Firebase Test</title>
 
   <style>
     body {
@@ -59,6 +59,10 @@
       display: none;
     }
 
+    #writeReadTest {
+      display: none;
+    }
+
     #status {
       margin-top: 15px;
       padding: 12px;
@@ -66,6 +70,12 @@
       border-radius: 8px;
       overflow-wrap: anywhere;
       white-space: pre-line;
+    }
+
+    #writeReadResult {
+      margin-top: 12px;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
     }
 
     .note {
@@ -80,13 +90,15 @@
   <div class="container">
 
     <h2>Manure Tracker</h2>
-    <h3>Firebase Read-Only Test</h3>
+    <h3>Firebase Connection Test</h3>
 
     <p class="note">
-      This page tests Firebase Authentication
-      and reads one Firestore test document.
-      It cannot upload, change, or delete
-      manure hauling records.
+      This page tests Firebase Authentication,
+      reads an existing Firestore test document,
+      and can create and verify a separate
+      sample test document.
+
+      It does not modify manure hauling records.
     </p>
 
     <form id="loginForm">
@@ -117,8 +129,21 @@
       Sign Out
     </button>
 
-    <div id="status" role="status" aria-live="polite">
+    <div id="status"
+         role="status"
+         aria-live="polite">
       Ready to test Firebase login.
+    </div>
+
+    <button id="writeReadTest"
+            type="button"
+            disabled>
+      Write and Read Sample Test
+    </button>
+
+    <div id="writeReadResult"
+         role="status"
+         aria-live="polite">
     </div>
 
   </div>
@@ -141,11 +166,14 @@
 
     import {
       getFirestore,
+      collection,
       doc,
-      getDoc
+      getDoc,
+      getDocFromServer,
+      setDoc
     } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-    // Firebase web configuration
+    // Existing Firebase configuration - unchanged
 
     const firebaseConfig = {
       apiKey: "AIzaSyB7e78fcZfgi7MgXXfGVOQNoybA-uCVuRk",
@@ -156,12 +184,12 @@
       appId: "1:1051266282994:web:a6fb24066f27fad816a76b"
     };
 
-    // Only this administrator UID may read the test.
+    // Existing administrator UID - unchanged
 
     const ADMIN_UID =
       "T1A7i7AspJcLXAyDpi8j1NbCqOz1";
 
-    // Exact Firestore document path
+    // Existing read-only test document
 
     const COLLECTION = "sync_test";
     const DOCUMENT_ID = "7YV4D7cPMKos8lphHULs";
@@ -192,6 +220,18 @@
     const status =
       document.getElementById("status");
 
+    const writeReadButton =
+      document.getElementById("writeReadTest");
+
+    const writeReadResult =
+      document.getElementById("writeReadResult");
+
+    // Session and test state
+
+    let writeTestBusy = false;
+    let signingOut = false;
+    let sessionVersion = 0;
+
     function showStatus(message) {
       status.textContent = message;
     }
@@ -201,13 +241,46 @@
       logoutButton.disabled = busy;
     }
 
+    function isAdministrator() {
+      return (
+        auth.currentUser !== null &&
+        auth.currentUser.uid === ADMIN_UID
+      );
+    }
+
+    // Safety: the write button is never
+    // available during or after sign-out.
+
+    function hideWriteTest() {
+      writeReadButton.disabled = true;
+      writeReadButton.style.display = "none";
+    }
+
+    function enableWriteTest() {
+      if (
+        isAdministrator() &&
+        !signingOut &&
+        !writeTestBusy
+      ) {
+        writeReadButton.style.display = "block";
+        writeReadButton.disabled = false;
+      }
+    }
+
+    function validTestSession(version) {
+      return (
+        version === sessionVersion &&
+        !signingOut &&
+        isAdministrator()
+      );
+    }
+
     // Keep login session in memory only.
 
     const persistenceReady =
       setPersistence(auth, inMemoryPersistence);
 
-    // Read a single Firestore document.
-    // No write or delete functions are imported.
+    // Existing read-only Firestore test
 
     async function readSyncTest() {
 
@@ -265,13 +338,144 @@
       }
     }
 
-    // Email/password sign-in
+    // New: write and read one unique sample.
+    // This function never targets the
+    // original manure hauling collections.
+
+    async function writeAndReadSample() {
+
+      if (
+        !isAdministrator() ||
+        signingOut ||
+        writeTestBusy
+      ) {
+        return;
+      }
+
+      writeTestBusy = true;
+      writeReadButton.disabled = true;
+
+      const startedInSession = sessionVersion;
+      const user = auth.currentUser;
+
+      writeReadResult.textContent =
+        "Writing sample test document...";
+
+      let sampleRef = null;
+
+      try {
+
+        const sampleCollection =
+          collection(db, COLLECTION);
+
+        // Automatically generated unique ID.
+        // Existing ready document is untouched.
+
+        sampleRef = doc(sampleCollection);
+
+        const sample = {
+          status: "write-read-test",
+          testOnly: true,
+          sampleType: "connection-check",
+          createdAt: new Date().toISOString(),
+          createdBy: user.uid
+        };
+
+        await setDoc(sampleRef, sample);
+
+        // If sign-out started, do not
+        // continue the test with another read.
+
+        if (!validTestSession(startedInSession)) {
+          return;
+        }
+
+        // Read from the server.
+
+        const snapshot =
+          await getDocFromServer(sampleRef);
+
+        if (!validTestSession(startedInSession)) {
+          return;
+        }
+
+        if (!snapshot.exists()) {
+          throw new Error(
+            "Saved document was not found."
+          );
+        }
+
+        const saved = snapshot.data();
+
+        const matches =
+          Object.keys(sample).every(
+            key => saved[key] === sample[key]
+          );
+
+        if (!matches) {
+          throw new Error(
+            "Saved values did not match."
+          );
+        }
+
+        writeReadResult.textContent =
+          "TEST SUCCESSFUL\n\n" +
+          "Document ID: " + sampleRef.id +
+          "\nWrite: successful" +
+          "\nRead-back: successful" +
+          "\nValues: verified" +
+          "\n\nOnly a sample test document was created.";
+
+      } catch (error) {
+
+        if (validTestSession(startedInSession)) {
+
+          writeReadResult.textContent =
+            "TEST NOT VERIFIED\n\n" +
+            (error.code || error.message) +
+            "\n\n" +
+            (sampleRef
+              ? "Check document ID: " + sampleRef.id +
+                "\nA document may have been saved."
+              : "No test document ID was created.");
+        }
+
+      } finally {
+
+        writeTestBusy = false;
+
+        // Critical safety improvement:
+        // An old test cannot re-enable
+        // the button after sign-out.
+
+        if (validTestSession(startedInSession)) {
+          enableWriteTest();
+        } else {
+          hideWriteTest();
+        }
+
+      }
+    }
+
+    writeReadButton.addEventListener(
+      "click",
+      writeAndReadSample
+    );
+
+    // Existing email/password sign-in
 
     loginForm.addEventListener(
       "submit",
       async (event) => {
 
         event.preventDefault();
+
+        hideWriteTest();
+        signingOut = false;
+        sessionVersion++;
+
+        const loginSession = sessionVersion;
+
         setBusy(true);
 
         try {
@@ -287,6 +491,10 @@
 
           passwordInput.value = "";
 
+          if (loginSession !== sessionVersion) {
+            return;
+          }
+
           const user = result.user;
 
           loginForm.style.display = "none";
@@ -296,7 +504,13 @@
 
             await readSyncTest();
 
+            if (validTestSession(loginSession)) {
+              enableWriteTest();
+            }
+
           } else {
+
+            hideWriteTest();
 
             showStatus(
               "Login successful, but this is " +
@@ -312,11 +526,13 @@
 
           passwordInput.value = "";
 
-          showStatus(
-            "Login failed.\n\n" +
-            "Error: " +
-            (error.code || error.message)
-          );
+          if (loginSession === sessionVersion) {
+            showStatus(
+              "Login failed.\n\n" +
+              "Error: " +
+              (error.code || error.message)
+            );
+          }
 
         } finally {
 
@@ -327,11 +543,21 @@
       }
     );
 
-    // Sign out
+    // Sign out, including while a test
+    // is still running.
 
     logoutButton.addEventListener(
       "click",
       async () => {
+
+        // Immediately invalidate any
+        // unfinished test session.
+
+        signingOut = true;
+        sessionVersion++;
+
+        hideWriteTest();
+        writeReadResult.textContent = "";
 
         setBusy(true);
 
@@ -353,9 +579,16 @@
             (error.code || error.message)
           );
 
+          // Keep the write button disabled
+          // even if sign-out fails.
+          hideWriteTest();
+
         } finally {
 
           setBusy(false);
+
+          // Do not reset signingOut here.
+          // A new login will reset it.
 
         }
 
